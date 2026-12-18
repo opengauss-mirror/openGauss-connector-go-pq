@@ -60,8 +60,7 @@ postgres docs[LIBPQ-MULTIPLE-HOSTS](https://www.postgresql.org/docs/14/libpq-con
 
 * Support to define the master and slave addresses at the same time, automatically select the main library connection,
 and automatically connect to the new master library when a switch occurs.
-* The target_session_attrs parameter in the connection character can only define read-write (default configuration),
-and there is a problem with the configuration as read-only
+* target_session_attrs supports all six levels; read-only is now available (validated by `SHOW transaction_read_only`)
 * target_session_attrs
   - any (default)
   - read-write

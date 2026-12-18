@@ -131,6 +131,8 @@ type conn struct {
 	logLevel       LogLevel
 	config         *Config
 	fallbackConfig *FallbackConfig
+	notPreferred   bool // prefer-standby hit a primary: usable but not preferred
+	lbCounted      bool // whether this connection is counted in leastconn active counters
 	namei          int
 	scratch        []byte
 	txnStatus      transactionStatus
@@ -583,6 +585,12 @@ func (cn *conn) Close() (err error) {
 	// Skip cn.bad return here because we always want to close a connection.
 	defer cn.errRecover(&err)
 
+	// Decrement the leastconn counter, exactly once for a counted connection.
+	if cn.lbCounted {
+		decLeastConn(cn.fallbackConfig)
+		cn.lbCounted = false
+	}
+
 	// Ensure that cn.c.Close is always run. Since error handling is done with
 	// panics and cn.errRecover, the Close must be in a defer.
 	defer func() {
@@ -860,6 +868,13 @@ func (cn *conn) startup() {
 			if cn.config.ValidateConnect != nil {
 				err := cn.config.ValidateConnect(cn)
 				if err != nil {
+					var npErr *notPreferredError
+					// prefer-standby hit a primary: keep the usable but non-preferred connection
+					// and let the caller decide the fallback.
+					if errors.As(err, &npErr) {
+						cn.notPreferred = true
+						return
+					}
 					cn.c.Close()
 					panic(err)
 				} else {
