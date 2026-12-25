@@ -40,6 +40,8 @@ const (
 	paramCpBufferSize                = "cp_buffer_size"
 	paramMinReadBufferSize           = "min_read_buffer_size"
 	paramTargetSessionAttrs          = "target_session_attrs"
+	paramAutoBalance                 = "autoBalance"
+	paramTargetServerType            = "targetServerType"
 	paramHost                        = "host"
 	paramPort                        = "port"
 	paramDatabase                    = "database"
@@ -79,6 +81,7 @@ type Config struct {
 	Fallbacks     []*FallbackConfig
 
 	targetSessionAttrs string
+	autoBalance        string // Connection-level load balance mode: off/roundrobin/shuffle/leastconn/priority[n]
 	minReadBufferSize  int64 // The minimum size of the internal read buffer. Default 8192.
 	cpBufferSize       int64 // Defines the size of the copy buffer. Default 65535.
 
@@ -318,6 +321,8 @@ func ParseConfig(connString string) (*Config, error) {
 		paramSSLinLine:                   {},
 		paramSSLPassword:                 {},
 		paramTargetSessionAttrs:          {},
+		paramAutoBalance:                 {},
+		paramTargetServerType:            {},
 		paramMinReadBufferSize:           {},
 		paramService:                     {},
 		paramKrbSrvName:                  {},
@@ -424,12 +429,47 @@ func ParseConfig(connString string) (*Config, error) {
 	case "standby":
 		config.ValidateConnect = ValidateConnectTargetSessionAttrsStandby
 		config.targetSessionAttrs = tsa
-	case "any", "prefer-standby":
+	case "prefer-standby":
+		config.ValidateConnect = ValidateConnectTargetSessionAttrsPreferStandby
+		config.targetSessionAttrs = tsa
+	case "any", "":
 		// do nothing
 	default:
 		return nil, &parseConfigError{
 			connString: connString, msg: fmt.Sprintf("unknown target_session_attrs value: %v", tsa),
 		}
+	}
+
+	// JDBC-compatible parameter targetServerType: master/slave/preferSlave/readOnly/any.
+	// It takes precedence over target_session_attrs when explicitly set.
+	if tst := settings[paramTargetServerType]; tst != "" {
+		switch tst {
+		case "master":
+			config.ValidateConnect = ValidateConnectTargetSessionAttrsPrimary
+			config.targetSessionAttrs = "primary"
+		case "slave":
+			config.ValidateConnect = ValidateConnectTargetSessionAttrsStandby
+			config.targetSessionAttrs = "standby"
+		case "preferSlave":
+			config.ValidateConnect = ValidateConnectTargetSessionAttrsPreferStandby
+			config.targetSessionAttrs = "prefer-standby"
+		case "readOnly":
+			config.ValidateConnect = ValidateConnectTargetSessionAttrsReadOnly
+			config.targetSessionAttrs = "read-only"
+		case "any":
+			config.ValidateConnect = nil
+			config.targetSessionAttrs = "any"
+		default:
+			return nil, &parseConfigError{
+				connString: connString, msg: fmt.Sprintf("unknown targetServerType value: %v", tst),
+			}
+		}
+	}
+
+	// JDBC-compatible parameter autoBalance: off/roundrobin/shuffle/leastconn/priority[n]
+	config.autoBalance = settings[paramAutoBalance]
+	if config.autoBalance == "" {
+		config.autoBalance = autoBalanceOff
 	}
 	return config, nil
 }

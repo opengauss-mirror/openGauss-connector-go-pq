@@ -135,3 +135,29 @@ func ValidateConnectTargetSessionAttrsStandby(cn *conn) error {
 	}
 	return nil
 }
+
+// notPreferredError indicates a usable connection that is not the preferred node
+// (prefer-standby connected to a primary). Unlike other validation errors, the
+// driver keeps the connection on this error, keeps looking for a real standby,
+// and only falls back to it when no standby is found (aligned with pgx semantics).
+type notPreferredError struct {
+	err error
+}
+
+func (e *notPreferredError) Error() string { return e.err.Error() }
+
+func (e *notPreferredError) Unwrap() error { return e.err }
+
+// ValidateConnectTargetSessionAttrsPreferStandby prefers a standby: it returns nil when a
+// standby is connected, and *notPreferredError when a primary is connected, leaving the
+// fallback decision to the caller.
+func ValidateConnectTargetSessionAttrsPreferStandby(cn *conn) error {
+	b, err := validateConnectTargetSessionAttrsRecovery(cn, true)
+	if err != nil {
+		return err
+	}
+	if !b {
+		return &notPreferredError{err: errors.New("connection is not standby instance")}
+	}
+	return nil
+}

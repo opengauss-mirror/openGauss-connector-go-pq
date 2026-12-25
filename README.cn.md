@@ -59,8 +59,8 @@ pq: Invalid username/password,login denied.
 
 postgres 介绍文档[LIBPQ-MULTIPLE-HOSTS](https://www.postgresql.org/docs/14/libpq-connect.html#LIBPQ-MULTIPLE-HOSTS)
 
-* 支持同时定义主从地址,自动选择主库连接,当发生切换事自动连接新当主库.
-* 连接字符中target_session_attrs参数暂时只能定义read-write(默认配置),配置为read-only存在问题
+* 支持同时定义主从地址,自动选择主库连接,当发生切换时自动连接新的主库.
+* 连接串中target_session_attrs支持全部档位,read-only已可用(通过`SHOW transaction_read_only`校验)
 * target_session_attrs
   - any (default)
   - read-write

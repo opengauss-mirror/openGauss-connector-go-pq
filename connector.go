@@ -195,6 +195,12 @@ func (c *Connector) connect(ctx context.Context, config *Config) (cn *conn, err 
 			err: errors.New("ip addr wasn't found"),
 		}
 	}
+
+	// Connection-level load balance: reorder hosts according to autoBalance mode.
+	fallbackConfigs = applyAutoBalance(config.autoBalance, fallbackConfigs)
+
+	// prefer-standby degraded connection: remember the primary hit, fall back to it when no standby is reachable.
+	var preferredFallback *conn
 	for _, fc := range fallbackConfigs {
 
 		cn, err = c.connectFallbackConfig(ctx, config, fc)
@@ -214,12 +220,31 @@ func (c *Connector) connect(ctx context.Context, config *Config) (cn *conn, err 
 			}
 			continue
 		}
+		if cn.notPreferred {
+			// prefer-standby hit a primary: keep this usable connection and keep trying remaining hosts for a real standby.
+			if preferredFallback == nil {
+				preferredFallback = cn
+			} else {
+				cn.Close()
+			}
+			continue
+		}
 		if config.shouldLog(LogLevelDebug) {
 			config.Logger.Log(context.Background(), LogLevelDebug, "find instance", map[string]interface{}{
 				"host": fc.Host, "port": fc.Port})
 		}
+		incLeastConn(fc)
+		cn.lbCounted = true
 		break
 
+	}
+
+	// Every host was non-preferred (prefer-standby and all primaries/failed), fall back to the recorded connection.
+	if cn == nil && preferredFallback != nil {
+		cn = preferredFallback
+		err = nil
+		incLeastConn(cn.fallbackConfig)
+		cn.lbCounted = true
 	}
 
 	if err != nil {
